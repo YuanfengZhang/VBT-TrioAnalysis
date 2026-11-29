@@ -13,47 +13,9 @@ VBT contains 2 tool:
    1. [VARIANT COMPARISON](DuoComparison/README.md)
    2. [MENDELIAN VIOLATION DETECTOR](MendelianViolation/README.md)
 
-## Installing VBT:
+## Installation
 
-
-#### Using makefile:
-
-VBT uses htslib as an external dependency and it needs to be installed before VBT. Please download the latest htslib version from [htslib official page](https://htslib.org). After you download and extract htslib, you can install it using the following steps: (following steps are tested with htslib 1.6)
-
-```
-cd htslib-1.x
-./configure
-make
-make install
-```
-
-You can download the latest version of VBT using the following git command:
-
-```
-git clone https://github.com/sbg/VBT-TrioAnalysis.git
-```
-
-Once you have successfully installed htslib and download VBT, Then you can use following commands to compile VBT:
-
-```
-cp -R (HTSLIB_PATH)/htslib (VBT_PATH)          //Copy htslib folder to VBT directory
-cp (HTSLIB_PATH)/libhts.a (VBT_PATH)/lib       //Copy htslib binaries to VBT/lib
-cp (HTSLIB_PATH)/libhts.so (VBT_PATH)/lib      //Copy htslib binaries to VBT/lib
-cp (HTSLIB_PATH)/libhts.so.2 (VBT_PATH)/lib    //Copy htslib binaries to VBT/lib
-cd (VBT_PATH)                                  //Go inside the VBT folder where makefile is
-make all                                       //Compile VBT
-```
-#### Using dockerfile:
-
-You can run VBT as a docker image. A dockerfile is added to the project that is running on Ubuntu 14.04 instance.
-
-```
-cd (VBT_PATH)
-docker build -t vbtapp:v1.0 .
-docker run -ti vbtapp:v1.0
-```
-
-**Note:** If you are unable to compile program or getting runtime error, please contact me. **(berke.toptas@sbgdinc.com)**
+Build this fork with matching HTSlib headers and libraries using `HTSLIB_PREFIX`. See [Usage](#usage) for build commands and XY examples.
 
 ## Parameter format:
 
@@ -73,7 +35,7 @@ For additional help, please use the following commands:
 **Example** folder contains a minimal example for testing VBT mendelian. We placed chr21 of merged BWA+UG CEPH trio as an input VCF. For the FASTA file, we extract chr21 from GRCh37 reference. In order to run the sample test, following command can be executed :
 
 ```
-./vbt mendelian -mother Example/UG_CEU_merged_cleaned_chr21.vcf -father Example/UG_CEU_merged_cleaned_chr21.vcf -child Example/UG_CEU_merged_cleaned_chr21.vcf -pedigree Example/ceu.ped -outDir Example/output -out-prefix ceu_21_sample
+./vbt mendelian -mother Example/UG_CEU_merged_cleaned_chr21.vcf -father Example/UG_CEU_merged_cleaned_chr21.vcf -child Example/UG_CEU_merged_cleaned_chr21.vcf -pedigree Example/ceu.ped -ref Example/human_g1k_v37_decoy_chr21.fasta -outDir Example/output -out-prefix ceu_21_sample
 ```
 This sample execution will produce:
 
@@ -112,7 +74,7 @@ Required GTs must be complete and have the expected ploidy. A homozygous two-slo
 
 ### 2. Upstream implementation at the pinned baseline
 
-These excerpts describe upstream-derived commit `0aece17`, before this branch's changes. No equivalence between this commit and a dated container tag is assumed.
+These excerpts describe upstream-derived commit `0aece17`, before this branch's changes.
 
 The [VCF reader](https://github.com/YuanfengZhang/VBT-TrioAnalysis/blob/0aece17bf617c3920745c732d407830253eebe8f/VcfIO/src/CVcfReader.cpp) recognizes one- and two-slot GTs:
 
@@ -177,7 +139,7 @@ The [Mendelian decider](https://github.com/YuanfengZhang/VBT-TrioAnalysis/blob/0
 
 ### 3. Changes in this XY branch and usage
 
-The accepted implementation is commit `60c1a3d`. Its changed and added files have the following responsibilities:
+The XY implementation at `60c1a3d` uses the following files:
 
 | Files | Responsibility |
 | --- | --- |
@@ -191,7 +153,7 @@ The accepted implementation is commit `60c1a3d`. Its changed and added files hav
 | `tests/native_xy.py` | Exercise policy, ploidy, missing-GT priority, source IDs and preservation of original GTs through the CLI. |
 | `tests/native_representations.py` | Exercise MNP/split-SNV, shifted indel, overlapping trimming and phase cases; compare nonempty autosome outputs against the baseline. |
 
-`CMendelianVariantProvider.cpp` remains unchanged. Explicit XY input uses the provider adapter in `CExplicitXY.cpp`; the original provider still supplies autosome analysis. The code excerpts below are from accepted commit `60c1a3d`, separate from the upstream excerpts in subsection 2.
+`CMendelianVariantProvider.cpp` remains unchanged. Explicit XY input uses the provider adapter in `CExplicitXY.cpp`; the original provider still supplies autosome analysis. The code excerpts below are from commit `60c1a3d`, separate from the upstream excerpts in subsection 2.
 
 The explicit wrapper removes only its three policy options and adds `--autosome-only` before calling a fresh legacy analyzer. This preserves the original autosome provider, comparisons, decider and output path:
 
