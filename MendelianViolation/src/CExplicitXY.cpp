@@ -357,6 +357,13 @@ void Analyze(std::array<Input, 3>& inputs, const Options& options, const Policy&
         domain.interval = record.domain;
         domain.records.push_back(&record);
     }
+    // Freeze original eligibility barriers before replay assigns output reasons.
+    std::vector<const Record*> eligibilityBarriers;
+    for (const auto& input : inputs) for (const auto& record : input.records)
+        if ((record.reason == "required_gt_missing" || record.reason == "unexpected_ploidy"
+                || record.reason == "haploid_heterozygous" || record.reason == "unsupported_variant"
+                || record.reason == "boundary_crossing"))
+            eligibilityBarriers.push_back(&record);
     for (auto& item : domains) {
         Domain& domain = item.second;
         std::stable_sort(domain.records.begin(), domain.records.end(), [](const Record* a, const Record* b) {
@@ -367,12 +374,12 @@ void Analyze(std::array<Input, 3>& inputs, const Options& options, const Policy&
         // Invalid REQUIRED calls are replay barriers; irrelevant parents cannot
         // create gaps or remove a chromosome from the required-member union.
         std::vector<std::pair<int, int>> barriers;
-        for (const auto& input : inputs) for (const auto& record : input.records)
-            if (Chromosome(record.chr) == Chromosome(domain.chr) && !record.reason.empty() && ploidies[record.source]
-                && (record.reason == "required_gt_missing" || record.reason == "unexpected_ploidy"
-                    || record.reason == "haploid_heterozygous" || record.reason == "unsupported_variant"
-                    || record.reason == "boundary_crossing"))
-                barriers.emplace_back(record.variant.position, record.spanEnd);
+        std::vector<const Record*> sources;
+        for (const Record* barrier : eligibilityBarriers)
+            if (Chromosome(barrier->chr) == Chromosome(domain.chr) && ploidies[barrier->source]) {
+                sources.push_back(barrier);
+                barriers.emplace_back(barrier->variant.position, barrier->spanEnd);
+            }
         std::sort(barriers.begin(), barriers.end());
         std::vector<std::pair<int, int>> merged;
         for (const auto& barrier : barriers) {
@@ -464,10 +471,9 @@ void Analyze(std::array<Input, 3>& inputs, const Options& options, const Policy&
         }
         for (Record* record : domain.records) if (!processed.count(record->variant.id)) {
             record->reason = "required_gt_missing"; record->status = "not_evaluable";
-            for (const auto& input : inputs) for (const auto& other : input.records)
-                if (Chromosome(other.chr) == Chromosome(record->chr) && ploidies[other.source] && !other.reason.empty()
-                    && record->variant.position < other.spanEnd && other.variant.position < record->spanEnd) {
-                    record->reason = other.reason; record->status = Status(other.reason); break;
+            for (const Record* barrier : sources)
+                if (record->variant.position < barrier->spanEnd && barrier->variant.position < record->spanEnd) {
+                    record->reason = barrier->reason; record->status = Status(barrier->reason); break;
                 }
         }
     }
