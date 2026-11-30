@@ -1,4 +1,5 @@
 #include "CExplicitXY.h"
+#include "CMissingOverlap.h"
 #include "CMendelianAnalyzer.h"
 #include "CMixedPloidyReplay.h"
 #include <htslib/vcf.h>
@@ -340,16 +341,29 @@ void Analyze(std::array<Input, 3>& inputs, const Options& options, const Policy&
         record.variant.id = id++;
         Eligibility(record, options, policy);
     }
+    using Key = std::pair<std::string, int>;
+    std::map<Key, std::array<MissingOverlap, 3>> missing;
+    // complete, coordinates, domain and source are fixed after Eligibility.
+    // reason is not: incomplete non-participating calls can acquire a reason.
+    auto key = [](const Record& r) { return Key(Chromosome(r.chr), r.domain); };
+    for (const auto& input : inputs) for (const auto& r : input.records)
+        if (!r.complete) missing[key(r)][r.source].reserveStart(r.variant.position);
+    for (auto& item : missing) for (auto& role : item.second) role.prepare();
+    for (const auto& input : inputs) for (const auto& r : input.records)
+        if (!r.complete && r.reason == "required_gt_missing")
+            missing[key(r)][r.source].insert(r.variant.position, r.spanEnd);
     // Missing required calls outrank ploidy errors at the same observation.
     for (auto& input : inputs) for (auto& record : input.records) {
         if (record.reason.empty() || record.reason == "haploid_heterozygous" || record.reason == "unexpected_ploidy") {
             const core::SMixedModel model = Model(record, options);
             const std::array<int, 3> required{{model.motherPloidy, model.fatherPloidy, model.childPloidy}};
-            for (const auto& otherInput : inputs) for (const auto& other : otherInput.records)
-                if (required[other.source] && !other.complete && other.reason == "required_gt_missing"
-                    && Chromosome(other.chr) == Chromosome(record.chr) && other.domain == record.domain
-                    && record.variant.position < other.spanEnd && other.variant.position < record.spanEnd)
+            auto group = missing.find(key(record));
+            if (group != missing.end()) for (int role=0; role<3; ++role)
+                if (required[role] && group->second[role].overlaps(record.variant.position, record.spanEnd)) {
                     record.reason = "required_gt_missing";
+                    if (!record.complete) group->second[record.source].insert(record.variant.position, record.spanEnd);
+                    break;
+                }
         }
         if (!record.reason.empty()) { record.status = Status(record.reason); continue; }
         auto& domain = domains[{Chromosome(record.chr), record.domain}];
