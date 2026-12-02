@@ -26,6 +26,7 @@
 #include "CTrioVcfMerge.h"
 #include "CVariant.h"
 #include <algorithm>
+#include <map>
 
 
 using namespace mendelian;
@@ -47,8 +48,18 @@ bool CTrioVcfMerge::GetNext(const CVariant** a_rMotherVariant, const CVariant** 
     bool bIsSuccess = true;
     
     //Refill our variant buffer
-    if(motherVariantBuffer.size() == 0 && fatherVariantBuffer.size() == 0 && childVariantBuffer.size() == 0)
+    if(exactPairs.empty() && motherVariantBuffer.size() == 0 && fatherVariantBuffer.size() == 0 && childVariantBuffer.size() == 0)
          bIsSuccess = RefillBuffers();
+
+    if (!exactPairs.empty())
+    {
+        const auto& row = exactPairs.front();
+        *a_rMotherVariant = row[0];
+        *a_rFatherVariant = row[1];
+        *a_rChildVariant = row[2];
+        exactPairs.pop_front();
+        return true;
+    }
     
         
     //We have multiple variants starting at same position. Best combination will be selected as a new record
@@ -122,5 +133,45 @@ bool CTrioVcfMerge::RefillBuffers()
     while(fatherItr < (int)m_fatherVariants.size() && smallestVariantPosition == m_fatherVariants[fatherItr]->m_nOriginalPos)
         fatherVariantBuffer.push_back(m_fatherVariants[fatherItr++]);
     
+    // A single common representation needs no regrouping.
+    if (motherVariantBuffer.size() + fatherVariantBuffer.size() + childVariantBuffer.size() >= 3)
+        ExtractExactPairs();
     return true;
+}
+
+// Each buffer holds one original position. Match complete, ordered REF/ALT
+// strings across roles before applying the existing fallback to leftovers.
+void CTrioVcfMerge::ExtractExactPairs()
+{
+    using Buffer = std::vector<const CVariant*>;
+    std::array<Buffer*, 3> buffers = {{&motherVariantBuffer, &fatherVariantBuffer, &childVariantBuffer}};
+    if (motherVariantBuffer.size() == 1 && fatherVariantBuffer.size() == 1 && childVariantBuffer.size() == 1 &&
+        motherVariantBuffer.front()->m_allelesStr == fatherVariantBuffer.front()->m_allelesStr &&
+        motherVariantBuffer.front()->m_allelesStr == childVariantBuffer.front()->m_allelesStr)
+        return;
+
+    std::map<std::string, std::array<std::deque<size_t>, 3>> groups;
+    for (size_t role = 0; role < buffers.size(); ++role)
+        for (size_t i = 0; i < buffers[role]->size(); ++i)
+            groups[(*buffers[role])[i]->m_allelesStr][role].push_back(i);
+
+    for (auto& group : groups)
+    {
+        auto& queues = group.second;
+        while (std::count_if(queues.begin(), queues.end(), [](const std::deque<size_t>& q) { return !q.empty(); }) >= 2)
+        {
+            std::array<const CVariant*, 3> row = {};
+            for (size_t role = 0; role < buffers.size(); ++role)
+            {
+                if (queues[role].empty()) continue;
+                auto& variant = (*buffers[role])[queues[role].front()];
+                row[role] = variant;
+                variant = nullptr;
+                queues[role].pop_front();
+            }
+            exactPairs.push_back(row);
+        }
+    }
+    for (auto buffer : buffers)
+        buffer->erase(std::remove(buffer->begin(), buffer->end(), nullptr), buffer->end());
 }
