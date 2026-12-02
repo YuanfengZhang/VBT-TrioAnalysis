@@ -26,6 +26,8 @@
 #ifndef _C_TRIO_VCF_MERGE_H_
 #define _C_TRIO_VCF_MERGE_H_
 
+#include <array>
+#include <deque>
 #include <vector>
 
 class CVariant;
@@ -53,6 +55,8 @@ private:
     
     ///If buffers are empty, refill buffers
     bool RefillBuffers();
+    void ExtractExactPairs();
+    std::deque<std::array<const CVariant*, 3>> exactPairs;
     
     std::vector<const CVariant*> motherVariantBuffer;
     std::vector<const CVariant*> fatherVariantBuffer;
